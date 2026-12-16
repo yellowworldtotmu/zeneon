@@ -1,0 +1,14 @@
+{
+  "$schema_version": 1,
+  "$comment": "Zeneon branch-to-client-build manifest. Zeneon targets Rec Room 2021.01.15 (build ID 20210107, IL2CPP metadata 24.3).",
+  "branches": [
+    {
+      "branch": "january-2021-01-15",
+      "client_build": "2021.01.15",
+      "alt_builds": ["2021.01.07"],
+      "version_key": "january_2021_01_15",
+      "release_tag_prefix": "v1-january",
+      "supported": true
+    }
+  ]
+}
