@@ -242,7 +242,10 @@ public sealed class ClientPatcher
                 log.AppendLine($"[patch] wrote config: {Path.GetFileName(configDest)}");
             }
 
-            PatchNamespaceBootstrap(recRoomRoot, log);
+            if (singleOrigin)
+                PatchNamespaceBootstrap(recRoomRoot, log);
+            else
+                RestoreNamespaceBootstrap(recRoomRoot, log);
 
             log.AppendLine("[patch] done.");
             return PatchResult.Success(log.ToString());
@@ -319,6 +322,31 @@ public sealed class ClientPatcher
         log.AppendLine(wasLegacyPatch
             ? "[patch] namespace bootstrap: http://127.0.0.1:5005/# -> http://127.0.0.1:0080/#"
             : "[patch] namespace bootstrap: https://ns.rec.net/?v=2 -> http://127.0.0.1:0080/#");
+    }
+
+    /// <summary>Direct (non-single-origin) modes use wildcard DNS
+    /// (sslip.io for LAN hosting, Tunnelto for remote wildcard) and need
+    /// the client's original ns.rec.net bootstrap. Undo a previous
+    /// single-origin patch so switching modes does not leave the client
+    /// pointing at 127.0.0.1 with no local name server running.</summary>
+    private static void RestoreNamespaceBootstrap(string recRoomRoot, System.Text.StringBuilder log)
+    {
+        var original = "https://ns.rec.net/?v=2"u8.ToArray();
+        var patched = "http://127.0.0.1:0080/#"u8.ToArray();
+        var legacyPatched = "http://127.0.0.1:5005/#"u8.ToArray();
+        foreach (var dataDir in new[] { "RecRoom_Data", "Recroom_Release_Data" })
+        {
+            var metadata = Path.Combine(recRoomRoot, dataDir, "il2cpp_data", "Metadata", "global-metadata.dat");
+            if (!File.Exists(metadata)) continue;
+            var bytes = File.ReadAllBytes(metadata);
+            var offset = IndexOf(bytes, patched);
+            if (offset < 0) offset = IndexOf(bytes, legacyPatched);
+            if (offset < 0) continue;
+            Buffer.BlockCopy(original, 0, bytes, offset, original.Length);
+            File.WriteAllBytes(metadata, bytes);
+            log.AppendLine($"[patch] namespace bootstrap restored to ns.rec.net for direct mode ({dataDir})");
+            return;
+        }
     }
 
     private static int IndexOf(byte[] haystack, byte[] needle)

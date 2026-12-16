@@ -72,10 +72,29 @@ if [ "$ready" -ne 1 ]; then
   exit 1
 fi
 
+# Fetch the service map from the local server (which already advertises
+# $BASE_URL in single-origin mode), then serve it to the patched client.
 nohup python3 "$ROOT/tools/zeneon-name-server.py" \
-  --server "$BASE_URL" --listen 0.0.0.0 --port "$NS_PORT" \
+  --server "http://127.0.0.1:${PORT}" --listen 0.0.0.0 --port "$NS_PORT" \
   > "$STATE/nameserver.log" 2>&1 &
 echo $! > "$STATE/nameserver.pid"
+
+ns_ready=0
+for _ in $(seq 1 15); do
+  if ! kill -0 "$(cat "$STATE/nameserver.pid")" 2>/dev/null; then
+    break
+  fi
+  if curl -fsS "http://127.0.0.1:${NS_PORT}/" >/dev/null 2>&1; then
+    ns_ready=1
+    break
+  fi
+  sleep 1
+done
+if [ "$ns_ready" -ne 1 ]; then
+  echo "Zeneon name server did not start. Log tail:"
+  tail -20 "$STATE/nameserver.log" || true
+  exit 1
+fi
 
 echo "Zeneon server:  ${BASE_URL}  (local http://127.0.0.1:${PORT})"
 echo "Service map:    ${BASE_URL}/__dn/ns/"
