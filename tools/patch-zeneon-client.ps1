@@ -29,9 +29,14 @@
   Host the mod rewrites *.rec.net URLs to (default: localhost).
 
 .PARAMETER SingleOriginBaseUrl
-  Optional. Base URL of a single-origin Zeneon deployment, written to the
-  mod config for reference (the service map itself comes from the name
-  server).
+  Optional. Base URL of a single-origin Zeneon deployment (for example a
+  Codespaces forwarded URL). Written to the mod config so the client can
+  rewrite *.rec.net calls to <base>/__dn/<service>/... directly.
+
+.PARAMETER NameServerPort
+  Local port that the name server listens on when -PatchNameServer is
+  passed (default 80). The metadata bootstrap literal becomes
+  http://127.0.0.1:<port>/#; the default canonical form uses 0080.
 
 .EXAMPLE
   .\tools\patch-zeneon-client.ps1 -RecRoomDir 'C:\Games\RecRoom-2021' `
@@ -50,6 +55,7 @@ param(
     [string]$PhotonVoiceAppId = '',
     [string]$PhotonCloudRegion = 'eu',
     [string]$SingleOriginBaseUrl = '',
+    [int]$NameServerPort = 80,
     [switch]$PatchNameServer
 )
 
@@ -124,7 +130,7 @@ $cfgPath = Join-Path $userData 'zeneon-clientmod.json'
 $cfg | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $cfgPath -Encoding utf8
 Write-OK "Wrote config $cfgPath"
 
-# 5. Optional: point the hardcoded name-server bootstrap URL at localhost:80.
+# 5. Optional: point the hardcoded name-server bootstrap URL at localhost.
 function Find-Bytes([byte[]]$Haystack, [byte[]]$Needle) {
     $limit = $Haystack.Length - $Needle.Length
     for ($i = 0; $i -le $limit; $i++) {
@@ -147,12 +153,13 @@ if ($PatchNameServer) {
         Write-Warning 'global-metadata.dat not found; namespace bootstrap patch skipped.'
     } else {
         $original = [System.Text.Encoding]::ASCII.GetBytes('https://ns.rec.net/?v=2')
-        $patched  = [System.Text.Encoding]::ASCII.GetBytes('http://127.0.0.1:0080/#')
+        $nsUrl = if ($NameServerPort -eq 80) { 'http://127.0.0.1:0080/#' } else { "http://127.0.0.1:$NameServerPort/#" }
+        $patched  = [System.Text.Encoding]::ASCII.GetBytes($nsUrl)
         if ($original.Length -ne $patched.Length) { throw 'bootstrap literal length mismatch' }
         $bytes = [System.IO.File]::ReadAllBytes($meta)
         $at = Find-Bytes $bytes $patched
         if ($at -ge 0) {
-            Write-OK 'Name-server bootstrap already points at 127.0.0.1:80'
+            Write-OK "Name-server bootstrap already points at 127.0.0.1:$NameServerPort"
         } else {
             $at = Find-Bytes $bytes $original
             if ($at -lt 0) {
