@@ -96,6 +96,17 @@ if [ "$ns_ready" -ne 1 ]; then
   exit 1
 fi
 
+# Codespaces forwards ports privately by default, and public visibility is
+# reset on restart. Ask the GitHub CLI (authenticated inside Codespaces) to
+# make both ports public so clients outside the Codespace can reach them.
+if [ -n "${CODESPACE_NAME:-}" ] && command -v gh >/dev/null 2>&1; then
+  if gh codespace ports visibility "${PORT}:public" "${NS_PORT}:public" -c "$CODESPACE_NAME" >/dev/null 2>&1; then
+    echo "Codespaces ports made public: ${PORT}, ${NS_PORT}"
+  else
+    echo "Note: could not set Codespaces ports public automatically; set ${PORT} and ${NS_PORT} to Public in the Ports tab."
+  fi
+fi
+
 echo "Zeneon server:  ${BASE_URL}  (local http://127.0.0.1:${PORT})"
 echo "Service map:    ${BASE_URL}/__dn/ns/"
 echo "Name server:    port ${NS_PORT} -> ${BASE_URL}/__dn/ns/"

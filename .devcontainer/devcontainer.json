@@ -7,17 +7,19 @@
     },
     "ghcr.io/devcontainers/features/github-cli:1": {}
   },
-  "forwardPorts": [8080, 8081, 80],
+  "forwardPorts": [
+    8080,
+    8081,
+    80
+  ],
   "portsAttributes": {
     "8080": {
       "label": "Zeneon server (public)",
-      "onAutoForward": "notify",
-      "visibility": "public"
+      "onAutoForward": "notify"
     },
     "8081": {
       "label": "Zeneon name server (public)",
-      "onAutoForward": "silent",
-      "visibility": "public"
+      "onAutoForward": "silent"
     },
     "80": {
       "label": "Zeneon name server (local only)",
@@ -29,5 +31,6 @@
   "remoteEnv": {
     "ZENEON_PORT": "8080",
     "ZENEON_NAME_SERVER_PORT": "8081"
-  }
+  },
+  "postAttachCommand": "gh codespace ports visibility 8080:public 8081:public -c $CODESPACE_NAME || true"
 }
