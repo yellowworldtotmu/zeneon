@@ -1,0 +1,31 @@
+name: import-zeneon-launcher
+on:
+  push:
+    paths:
+      - '.github/workflows/import-launcher.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Fetch upstream launcher and apply Zeneon transform
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/dn-main.tar.gz https://codeload.github.com/DorkSquadRR/DorkNet/tar.gz/refs/heads/main
+          mkdir -p /tmp/dn-main
+          tar -xzf /tmp/dn-main.tar.gz -C /tmp/dn-main --strip-components=1
+          rm -rf launcher
+          cp -a /tmp/dn-main/launcher ./launcher
+          python3 bootstrap/launcher_transform.py
+          git rm -q --ignore-unmatch .github/workflows/import-launcher.yml
+          rm -rf bootstrap
+          git config user.name "Zeneon Bot"
+          git config user.email "zeneon-bot@users.noreply.github.com"
+          git add -A
+          git commit -m "Zeneon: add rebranded WPF launcher and versions manifest for 2021.01.15"
+          git push
