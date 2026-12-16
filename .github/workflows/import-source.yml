@@ -2,7 +2,7 @@ name: import-zeneon-source
 on:
   push:
     paths:
-      - 'bootstrap/import-source.yml'
+      - '.github/workflows/import-source.yml'
   workflow_dispatch:
 permissions:
   contents: write
@@ -17,7 +17,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 bootstrap/transform.py
-          git rm -q --ignore-unmatch bootstrap/import-source.yml
+          git rm -q --ignore-unmatch .github/workflows/import-source.yml
           rm -rf bootstrap
           git config user.name "Zeneon Bot"
           git config user.email "zeneon-bot@users.noreply.github.com"
