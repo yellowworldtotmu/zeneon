@@ -37,3 +37,27 @@ covered by AGPL §13 — you must:
      changes you have made relative to the upstream version.
 
 The full text of the AGPL-3.0 license is in LICENSE.
+
+────────────────────────────────────────────────────────────────────────
+Zeneon modification notice (AGPL-3.0 §5 / §13)
+────────────────────────────────────────────────────────────────────────
+
+Zeneon is a fork of DorkNet (https://github.com/Alexa-RR/Dorknet) by
+Alexa, licensed AGPL-3.0. Source: https://github.com/yellowworldtotmu/zeneon
+(branch january-2021-01-15).
+
+Substantive changes relative to upstream DorkNet:
+  - Retargeted the server, client mod, launcher and tooling from the
+    December 18, 2020 build to the January 15, 2021 build (raw build ID
+    20210107, IL2CPP metadata 24.3, version key january_2021_01_15).
+  - Added build-ID 20210107 and version key january_2021_01_15 handling in
+    version detection, appsettings and the late-2020 version plugin.
+  - Added single-origin hosting (/__dn/{service}/...) and a client-mod
+    SingleOriginBaseUrl option for Codespaces/tunnel deployments, plus a
+    tools/zeneon-name-server.py name-server helper.
+  - Renamed the client mod assembly/namespace/config to Zeneon.ClientMod,
+    zeneon-clientmod.json and updated chat hooks for the Jan 2021 client.
+  - Retargeted and rebranded the WPF launcher (Zeneon.Launcher, zeneon.exe)
+    for the 2021.01.15 install layout and Zeneon releases.
+  - Added tools/patch-zeneon-client.ps1, client-smoke workflow, Zeneon
+    release workflow and .devcontainer for GitHub Codespaces.

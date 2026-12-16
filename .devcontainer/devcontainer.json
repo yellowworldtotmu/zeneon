@@ -1,0 +1,33 @@
+{
+  "name": "Zeneon (Rec Room 2021.01.15)",
+  "image": "mcr.microsoft.com/devcontainers/dotnet:9.0",
+  "features": {
+    "ghcr.io/devcontainers/features/python:1": {
+      "version": "3.12"
+    },
+    "ghcr.io/devcontainers/features/github-cli:1": {}
+  },
+  "forwardPorts": [8080, 8081, 80],
+  "portsAttributes": {
+    "8080": {
+      "label": "Zeneon server (public)",
+      "onAutoForward": "notify",
+      "visibility": "public"
+    },
+    "8081": {
+      "label": "Zeneon name server (public)",
+      "onAutoForward": "silent",
+      "visibility": "public"
+    },
+    "80": {
+      "label": "Zeneon name server (local only)",
+      "onAutoForward": "ignore"
+    }
+  },
+  "postCreateCommand": "bash .devcontainer/post-create.sh",
+  "postStartCommand": "bash .devcontainer/start-zeneon.sh",
+  "remoteEnv": {
+    "ZENEON_PORT": "8080",
+    "ZENEON_NAME_SERVER_PORT": "8081"
+  }
+}
