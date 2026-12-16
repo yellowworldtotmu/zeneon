@@ -23,7 +23,7 @@ Retarget facts used throughout: version key `january_2021_01_15`, raw build ID `
 
 1. Open <https://github.com/yellowworldtotmu/zeneon>, select branch `january-2021-01-15`, then **Code -> Codespaces -> Create codespace on january-2021-01-15**. CLI equivalent: `gh codespace create -R yellowworldtotmu/zeneon -b january-2021-01-15`.
 2. The devcontainer builds `DorkNet.Server` (`.devcontainer/post-create.sh`) and then runs `.devcontainer/start-zeneon.sh` on every start.
-3. Ports: **8080** = Zeneon server (API), **8081** = name server. Both are declared public in `devcontainer.json`. If your org blocks that, or a port answers 404 after a Codespace restart, open the **Ports** tab, right-click the port, and set **Port Visibility -> Public** (or run `gh codespace ports visibility 8080:public -c <codespace-name>`).
+3. Ports: **8080** = Zeneon server (API), **8081** = name server. Both are auto-forwarded. Codespaces starts forwarded ports as private and resets them to private on each restart, so `start-zeneon.sh` and `postAttachCommand` run `gh codespace ports visibility 8080:public 8081:public -c "$CODESPACE_NAME"`. If a port still answers 404, open the **Ports** tab, right-click the port, set **Port Visibility -> Public** (or run `gh codespace ports visibility 8080:public 8081:public -c <codespace-name>` from your machine).
 4. Check the deployment:
    - `https://<codespace-name>-8080.app.github.dev/healthz` returns `{"status":"ok"}`.
    - `https://<codespace-name>-8080.app.github.dev/__dn/ns/` returns the service map JSON. Every service URL is `<codespace-url>/__dn/{service}/`.
