@@ -48,6 +48,9 @@ public class Mod : MelonMod
     private bool _diagnosticGameComplete;
     private int _diagnosticRetryFrame;
     private bool _firstUpdateLogged;
+    private long _nextPhotonStatePollTicks;
+    private string _lastPhotonState = "";
+    private int _photonStatePolls;
 
     // Config backed by a plain JSON file under MelonLoader/UserData.
     // The defaults below match the recommended install, so dropping this
@@ -609,6 +612,7 @@ public class Mod : MelonMod
             Log.Msg("[lifecycle] first OnUpdate tick (Unity frame loop is live)");
         }
 
+        PollPhotonState();
         if (_diagnosticGameComplete) return;
         if (_diagnosticRetryFrame++ > 3600) return;
         if ((_diagnosticRetryFrame % 60) != 0) return;
@@ -622,6 +626,49 @@ public class Mod : MelonMod
     public override void OnApplicationQuit()
     {
         DiagnosticPatches.Write("[lifecycle] OnApplicationQuit");
+    }
+
+    /// <summary>Logs Photon client-state changes for the first ~3 minutes so
+    /// smoke logs show whether the configured AppId actually connects to the
+    /// Photon name server and master server.</summary>
+    private void PollPhotonState()
+    {
+        try
+        {
+            var now = DateTime.UtcNow.Ticks;
+            if (now < _nextPhotonStatePollTicks) return;
+            _nextPhotonStatePollTicks = now + TimeSpan.TicksPerSecond * 5;
+            if (_photonStatePolls++ >= 36) return;
+
+            var pn = ResolveType("PhotonNetwork");
+            if (pn is null) return;
+            const BindingFlags PubStatic = BindingFlags.Public | BindingFlags.Static;
+            object? clientState = null;
+            var stateProp = pn.GetProperty("NetworkClientState", PubStatic) ?? pn.GetProperty("ConnectionState", PubStatic);
+            if (stateProp is not null) clientState = stateProp.GetValue(null);
+            object? client = null;
+            try { client = pn.GetProperty("NetworkingClient", PubStatic)?.GetValue(null); } catch { }
+            if (clientState is null && client is not null)
+                clientState = client.GetType().GetProperty("State", BindingFlags.Public | BindingFlags.Instance)?.GetValue(client);
+            var connected = pn.GetProperty("IsConnected", PubStatic)?.GetValue(null);
+            var ready = pn.GetProperty("IsConnectedAndReady", PubStatic)?.GetValue(null);
+            var region = pn.GetProperty("CloudRegion", PubStatic)?.GetValue(null);
+            var line = $"state={clientState ?? "<null>"} IsConnected={connected ?? "<null>"} IsConnectedAndReady={ready ?? "<null>"} CloudRegion={region ?? "<null>"}";
+            if (line != _lastPhotonState)
+            {
+                _lastPhotonState = line;
+                Log.Msg($"[photon-state] {line}");
+            }
+        }
+        catch (Exception ex)
+        {
+            var line = $"poll failed: {ex.GetType().Name}: {ex.Message}";
+            if (line != _lastPhotonState)
+            {
+                _lastPhotonState = line;
+                Log.Warning($"[photon-state] {line}");
+            }
+        }
     }
 
     // ── Config ────────────────────────────────────────────────────────
