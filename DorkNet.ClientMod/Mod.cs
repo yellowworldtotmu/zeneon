@@ -632,10 +632,23 @@ public class Mod : MelonMod
             var userData = ResolveUserDataDirectory();
             Directory.CreateDirectory(userData);
             DiagnosticsLogPath = Path.Combine(userData, "zeneon-diagnostics.log");
-            var path = Path.Combine(userData, "zeneon-clientmod.json");
+            var candidates = new[]
+            {
+                Path.Combine(userData, "zeneon-clientmod.json"),
+                Path.Combine(AppContext.BaseDirectory, "MelonLoader", "UserData", "zeneon-clientmod.json"),
+            };
+            var path = candidates[0];
+            foreach (var candidate in candidates)
+            {
+                if (File.Exists(candidate))
+                {
+                    path = candidate;
+                    break;
+                }
+            }
             if (!File.Exists(path))
             {
-                Log.Msg($"[config] no file at {path}; using defaults (ServerHost={Cfg.ServerHost})");
+                Log.Msg($"[config] no file at {string.Join(" or ", candidates)}; using defaults (ServerHost={Cfg.ServerHost})");
                 return;
             }
             var doc = JsonDocument.Parse(File.ReadAllText(path));
@@ -1746,7 +1759,15 @@ internal static class UriPatches
 {
     public static void HttpManagerSendRequestString_Prefix(ref string url)
     {
+        var before = url;
         RewriteString(ref url, "httpmanager-rewrite");
+        if (!string.IsNullOrEmpty(before) &&
+            (before.IndexOf(".rec.net", StringComparison.OrdinalIgnoreCase) >= 0 ||
+             before.IndexOf("127.0.0.1", StringComparison.Ordinal) >= 0 ||
+             before.IndexOf("localhost", StringComparison.OrdinalIgnoreCase) >= 0))
+        {
+            Mod.Log.Msg($"[http-string] {before} => {url}");
+        }
     }
 
     public static void HttpManagerSendRequestObject_Prefix(object request)
@@ -1756,11 +1777,30 @@ internal static class UriPatches
 
     public static void UriStringCtor_Prefix(ref string uriString)
     {
+        if (!string.IsNullOrEmpty(uriString) &&
+            (uriString.IndexOf("rec.net", StringComparison.OrdinalIgnoreCase) >= 0 ||
+             uriString.IndexOf("127.0.0.1", StringComparison.Ordinal) >= 0 ||
+             uriString.IndexOf("localhost", StringComparison.OrdinalIgnoreCase) >= 0))
+        {
+            Mod.Log.Msg($"[uri-ctor] {uriString}");
+        }
         RewriteString(ref uriString, "uri-rewrite");
     }
 
     public static void HttpRequestSend_Prefix(object __instance)
     {
+        try
+        {
+            var uriProp = __instance?.GetType().GetProperty("Uri", BindingFlags.Public | BindingFlags.Instance);
+            if (uriProp?.GetValue(__instance) is Uri dbgUri &&
+                (dbgUri.Host.IndexOf("rec.net", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                 dbgUri.Host.IndexOf("localhost", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                 dbgUri.Host == "127.0.0.1"))
+            {
+                Mod.Log.Msg($"[http-send] {dbgUri}");
+            }
+        }
+        catch { }
         RewriteRequestUri(__instance, "http-rewrite");
     }
 

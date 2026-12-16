@@ -113,9 +113,9 @@ if (Test-Path -LiteralPath $appIdSrc) { $appId = (Get-Content -LiteralPath $appI
 Set-Content -LiteralPath (Join-Path $RecRoomDir 'steam_appid.txt') -Value $appId -NoNewline -Encoding ascii
 Write-OK "Installed Steam stub into $steamDir (appid $appId)"
 
-# 4. Mod config.
-$userData = Join-Path $RecRoomDir 'MelonLoader\UserData'
-New-Item -ItemType Directory -Path $userData -Force | Out-Null
+# 4. Mod config. MelonLoader 0.6.6 resolves MelonEnvironment.UserDataDirectory
+# to <install root>\UserData, so that is the primary location. A copy is
+# also written under MelonLoader\UserData for older loaders and tooling.
 $cfg = [ordered]@{
     ServerHost                 = $ServerHost
     PhotonAppId                = $PhotonAppId
@@ -126,9 +126,13 @@ $cfg = [ordered]@{
     QuestMaxTeamSize           = 0
     QuestMaxTeamSizeRooms      = @('CrimsonCauldron', 'Crescendo', 'GoldenTrophy', 'IsleOfLostSkulls', 'TheRiseofJumbotron')
 }
-$cfgPath = Join-Path $userData 'zeneon-clientmod.json'
-$cfg | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $cfgPath -Encoding utf8
-Write-OK "Wrote config $cfgPath"
+$cfgJson = $cfg | ConvertTo-Json -Depth 5
+foreach ($userData in @((Join-Path $RecRoomDir 'UserData'), (Join-Path $RecRoomDir 'MelonLoader\UserData'))) {
+    New-Item -ItemType Directory -Path $userData -Force | Out-Null
+    $cfgPath = Join-Path $userData 'zeneon-clientmod.json'
+    Set-Content -LiteralPath $cfgPath -Value $cfgJson -Encoding utf8
+    Write-OK "Wrote config $cfgPath"
+}
 
 # 5. Optional: point the hardcoded name-server bootstrap URL at localhost.
 function Find-Bytes([byte[]]$Haystack, [byte[]]$Needle) {

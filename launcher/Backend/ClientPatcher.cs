@@ -23,7 +23,7 @@ namespace Zeneon.Launcher.Backend;
 ///   "plugin_dll": "Zeneon.ClientMod.dll",                     // required — copied to plugin_dest
 ///   "plugin_dest": "Mods",                                     // optional — defaults to "Mods" (top-level, MelonLoader scans it)
 ///   "config_template": "zeneon-clientmod.json.template",      // optional — rendered with {HOST}/{PHOTON_APPID}/{PHOTON_VOICE_APPID}
-///   "config_dest": "MelonLoader/UserData/zeneon-clientmod.json",  // optional — defaults shown
+///   "config_dest": "UserData/zeneon-clientmod.json",  // optional — defaults shown
 ///   "old_plugin_paths": ["BepInEx/plugins/Zeneon.ClientPatch.dll"], // optional — deleted before install
 ///   "steam_stub": {                                            // optional — replaces Valve steam_api64.dll
 ///     "api_dll": "steam_api64.dll",                            //   file in zip
@@ -40,11 +40,11 @@ namespace Zeneon.Launcher.Backend;
 public sealed class ClientPatcher
 {
     // MelonLoader 0.6.x scans <install root>\Mods\ for plugin DLLs —
-    // NOT <install root>\MelonLoader\Mods\. UserData is correctly under
-    // <install root>\MelonLoader\UserData\ though, since that's what
-    // Mod.cs hardcodes when reading its config.
+    // NOT <install root>\MelonLoader\Mods\. MelonEnvironment.UserDataDirectory
+    // resolves to <install root>\UserData\ in MelonLoader 0.6.6, which is
+    // where the Zeneon client mod reads its config.
     private const string DefaultPluginDest = "Mods";
-    private const string DefaultConfigDest = "MelonLoader/UserData/zeneon-clientmod.json";
+    private const string DefaultConfigDest = "UserData/zeneon-clientmod.json";
     private static readonly string[] BuiltInOldPluginPaths =
     [
         "BepInEx/plugins/Zeneon.ClientPatch.dll",

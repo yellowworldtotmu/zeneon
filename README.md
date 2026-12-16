@@ -1,314 +1,139 @@
-# DorkNet — `december-2020-12-18`
+# Zeneon
 
-This is the **December 2020.12.18** branch of DorkNet — a self-hostable
-reimplementation of the Rec Room backend tuned to the wire protocol of
-the **Rec Room 2020.12.18** client build.
+Zeneon is a full source revival stack for **Rec Room build 2021.01.15** (Steam depot 471711, raw client build ID `20210107`, IL2CPP metadata 24.3). It is a fork of [DorkNet](https://github.com/Alexa-RR/Dorknet) by Alexa, retargeted from the December 2020 build to January 2021 and licensed AGPL-3.0 (see `NOTICE` and `LICENSE`).
 
-> ⚠️ **Not affiliated with Rec Room Inc. or Against Gravity.**
-> See [DISCLAIMER](../../blob/main/DISCLAIMER.md). DorkNet ships no Rec
-> Room game assets or modified binaries — you supply your own
-> legally-acquired Rec Room 2020.12.18 install.
+Zeneon does **not** include Rec Room game files. Supply your own legally acquired 2021.01.15 install.
 
-If you're not sure which DorkNet branch you want, start at the
-[main branch's chart](../../blob/main/BRANCHES.md). The launcher on
-main also auto-detects your install.
+## What is in this repo
 
----
-
-## What this branch targets
-
-| | |
+| Path | What it is |
 |---|---|
-| **Client build** | Rec Room 2020.12.18 |
-| **Version key** (sent as `X-DorkNet-Version` header) | `december_2020_12_18` |
-| **Version plugin** | `DorkNet.Server/Versions/Late2020/Late2020VersionPlugin.cs` |
-| **Schema** | One EF `Initial` migration; SQLite + Postgres both work |
-| **Runtime topology** | Gateway-fronted microservices with dedicated service slices and a monolith fallback |
-| **Diverges from `march-2020-03-10` by** | ~170 files |
+| `DorkNet.Server/` | ASP.NET Core (.NET 9) private server: auth, profiles, rooms, match, chat, clubs, commerce, storage, version check. SQLite or PostgreSQL. Single-origin mode serves every service under `/__dn/{service}/...`. |
+| `DorkNet.ClientMod/` | MelonLoader 0.6.6 client mod, built as `Zeneon.ClientMod.dll`. Rewrites `*.rec.net` calls to the Zeneon server, hooks Jan 2021 chat RPCs, and writes `UserData/zeneon-diagnostics.log`. |
+| `launcher/` | Windows WPF launcher (`Zeneon.Launcher`, output `zeneon.exe`): finds a 2021.01.15 install, downloads server + client patch, patches the client, starts server + name server, launches the game. |
+| `tools/patch-zeneon-client.ps1` | Manual client patcher: MelonLoader, mod DLL, Steam API stub, config, and the `ns.rec.net` bootstrap literal in `global-metadata.dat`. |
+| `tools/zeneon-name-server.py` | Tiny HTTP name server that returns the Zeneon single-origin service map. |
+| `.devcontainer/` | GitHub Codespaces setup: builds the server, starts server on port 8080 and name server on 8081. |
+| `.github/workflows/client-smoke.yml` | Windows CI job that downloads the real 2021.01.15 client, patches it, starts server + name server, launches `RecRoom.exe`, and uploads logs and a screenshot. |
+| `.github/workflows/release.yml` | Builds the release zips on a `v1-january-*` tag. |
 
-Subsystems present on this branch that the March branch doesn't have:
+Retarget facts used throughout: version key `january_2021_01_15`, raw build ID `20210107` -> `january_2021_01_15`, version plugin `Late2020VersionPlugin`, install folder `RecRoom_Data/`, real game exe `RecRoom.exe`, launcher stub `Recroom_Release.exe`.
 
-- Chat threads + group DMs (`ChatThreads`, `ChatThreadMembers`)
-- Clubs surface (`clubs.{apex}/*` — announcements, categories, subscriptions)
-- Playlists (curated + user-created)
-- Weekly challenges
-- Room keys (purchasable room access)
-- Room roles (per-room co-owner / moderator / host grants)
-- Leaderboard channel metadata
-- Loading-screen tips
+## Run the server in GitHub Codespaces
 
----
+1. Open <https://github.com/yellowworldtotmu/zeneon>, select branch `january-2021-01-15`, then **Code -> Codespaces -> Create codespace on january-2021-01-15**. CLI equivalent: `gh codespace create -R yellowworldtotmu/zeneon -b january-2021-01-15`.
+2. The devcontainer builds `DorkNet.Server` (`.devcontainer/post-create.sh`) and then runs `.devcontainer/start-zeneon.sh` on every start.
+3. Ports: **8080** = Zeneon server (API), **8081** = name server. Both are declared public in `devcontainer.json`. If your org blocks that, open the **Ports** tab, right-click the port, and set **Port Visibility -> Public**.
+4. Check the deployment:
+   - `https://<codespace-name>-8080.app.github.dev/healthz` returns `{"status":"ok"}`.
+   - `https://<codespace-name>-8080.app.github.dev/__dn/ns/` returns the service map JSON. Every service URL is `<codespace-url>/__dn/{service}/`.
+5. Optional secrets: set `PHOTON_APP_ID` (and optionally `PHOTON_VOICE_APP_ID`, `PHOTON_CLOUD_REGION`) as Codespace secrets at <https://github.com/settings/codespaces>, then restart the Codespace or run `bash .devcontainer/start-zeneon.sh`. Without a real Photon Realtime AppId the server still starts and serves HTTP APIs, but Photon rooms cannot be joined.
+6. Restart: `bash .devcontainer/start-zeneon.sh`. Logs: `~/.zeneon/server.log` and `~/.zeneon/nameserver.log`. The SQLite database is `~/.zeneon/zeneon.db`.
 
-## Quickstart
+The server advertises its own public URL from `CODESPACE_NAME` (via `Domain__SingleOriginBaseUrl`). A free Codespace stops after its idle timeout; start it again from GitHub to bring Zeneon back.
 
-**1. Install .NET 9 SDK** and (optionally) `dotnet-ef`:
+## Run the server locally
 
-```pwsh
-dotnet tool install --global dotnet-ef
+```bash
+dotnet build DorkNet.Server/DorkNet.Server.csproj -c Release
+export ASPNETCORE_ENVIRONMENT=Development
+export ASPNETCORE_URLS=http://0.0.0.0:8080
+export Domain__Apex=localhost
+export Domain__Scheme=http
+export Domain__SingleOriginBaseUrl=http://127.0.0.1:8080
+export Database__Provider=sqlite
+export Database__SqlitePath=/tmp/zeneon.db
+export Jwt__Secret="$(head -c 64 /dev/urandom | base64 | tr -d '\n')"
+export Photon__AppId='<your Photon Realtime AppId>'
+cd DorkNet.Server/bin/Release/net9.0 && dotnet DorkNet.Server.dll
 ```
 
-**2. Clone this branch:**
+In a second terminal, start the name server for local single-origin clients:
 
-```pwsh
-git clone --branch december-2020-12-18 https://github.com/DorkSquadRR/DorkNet
-cd DorkNet
+```bash
+python3 tools/zeneon-name-server.py --server http://127.0.0.1:8080 --port 80
 ```
 
-**3. Configure secrets.** Drop in `DorkNet.Server/appsettings.Local.json`
-(gitignored) or export environment variables:
+`curl http://127.0.0.1:8080/__dn/ns/` shows the service map. `Domain__Apex` is used for legacy subdomain-style hosts while `Domain__SingleOriginBaseUrl` enables the `/__dn/{service}/...` routes.
 
-| Config key | Env var | Required | Notes |
-|---|---|---|---|
-| `Jwt:Secret` | `DORKNET_JWT_SECRET` or `Jwt__Secret` | yes | >=64 random chars |
-| `Photon:AppId` | `Photon__AppId` | yes | Photon Realtime AppId (free at dashboard.photonengine.com) |
-| `Photon:VoiceAppId` | `Photon__VoiceAppId` | no | only if voice chat |
-| `Photon:CloudRegion` | `Photon__CloudRegion` | no | defaults to `us` |
-| `Database:Provider` | `Database__Provider` | no | `sqlite` (default) or `postgres` |
-| `ConnectionStrings:Default` | `ConnectionStrings__Default` | postgres-only | full Npgsql connection string |
-| `ConnectionStrings:Redis` | `ConnectionStrings__Redis` | no | enables SignalR backplane |
-| `Domain:Apex` | `DORKNET_DOMAIN` | no | defaults to `localhost`; set for production |
-| `S3:Endpoint` | `S3__Endpoint` | production | S3-compatible API endpoint for blobs/images |
-| `S3:AccessKey` | `S3__AccessKey` | production | S3 access key |
-| `S3:SecretKey` | `S3__SecretKey` | production | S3 secret key |
-| `S3:Region` | `S3__Region` | no | defaults to `garage`; use `auto` for R2 |
+## Use the Windows client (2021.01.15)
 
-**4. Boot a local standalone server:**
+You must supply your own legally acquired install. A 2021.01.15 install has `Recroom_Release.exe` (~1.37 MB, launcher stub), the real game `RecRoom.exe` (~650 KB), and `RecRoom_Data/` with `il2cpp_data/Metadata/global-metadata.dat` (IL2CPP metadata 24.3).
 
-```pwsh
-dotnet run --project DorkNet.Server
+### Option A: Zeneon launcher
+
+1. Download `zeneon-launcher-win-x64.zip` from the latest **Releases** entry with tag prefix `v1-january-`. Unzip it and run `zeneon.exe` (Windows x64, .NET 9 self-contained).
+2. Select your Rec Room 2021.01.15 folder. The launcher detects `Recroom_Release.exe` by size (1.30-1.45 MB) and accepts both `RecRoom_Data` and `Recroom_Release_Data`.
+3. Host mode downloads `zeneon-server-january_2021_01_15-win-x64.zip` and `zeneon-clientpatch-january_2021_01_15.zip`, installs MelonLoader 0.6.6, the mod, the Steam API stub (appid 471710), the mod config, and the metadata bootstrap literal, then starts the server (port 8080) and local name server (port 80) and launches `RecRoom.exe`.
+4. Set a real Photon Realtime AppId when prompted. Without it, rooms cannot join.
+
+### Option B: manual patch (local server or Codespaces server)
+
+Build or unzip `MelonLoader.x64.zip` (v0.6.6) and `Zeneon.ClientMod.dll`, then run from this repo:
+
+```powershell
+.\tools\patch-zeneon-client.ps1 `
+  -RecRoomDir 'C:\Games\RecRoom-2021.01.15' `
+  -MelonLoaderZip '.\MelonLoader.x64.zip' `
+  -ModDll '.\DorkNet.ClientMod\bin\Release\Zeneon.ClientMod.dll' `
+  -PhotonAppId '<your Photon Realtime AppId>' `
+  -SingleOriginBaseUrl 'https://<codespace-name>-8080.app.github.dev' `
+  -NameServerPort 8080 -PatchNameServer
 ```
 
-First boot creates `bin/Debug/net9.0/data/dorknet.db`, runs every
-`LegacyUpgrades` pass, seeds canonical rooms / store catalog / club
-categories / playlists, and starts listening. You should see
-`Application started.` in the log; `curl http://localhost:8080/healthz`
-returns 200.
+Then start the name server against the same server URL and launch the game:
 
-For the production microservices stack, Docker, and Dokploy deploy
-notes, see
-[docs/deploy.md](docs/deploy.md).
-
----
-
-## Patching your client
-
-```pwsh
-.\tools\install-melon.ps1 `
-  -RecRoomPath "C:\Path\To\Recroom_Release_Data" `
-  -PhotonAppId "<your-photon-realtime-app-id>" `
-  -PhotonVoiceAppId "<your-photon-voice-app-id>"
+```powershell
+python tools\zeneon-name-server.py --server https://<codespace-name>-8080.app.github.dev --port 8080
+& 'C:\Games\RecRoom-2021.01.15\RecRoom.exe'
 ```
 
-This installs the MelonLoader mod (`DorkNet.ClientMod`) into the
-client's `Mods/` folder and writes its config to
-`MelonLoader/UserData/dorknet-clientmod.json`. The mod rewrites all
-`*.rec.net` URIs to your configured DorkNet apex, swaps the Photon
-AppIds, and bypasses TLS verification on the client's HTTPS calls so
-self-signed certs work. (First run prints "launch the game once"; do
-that, then re-run with `-ResumeBuild` to finish — see the script's
-`-?` help.)
+For a local server, use `-SingleOriginBaseUrl http://127.0.0.1:8080 -PatchNameServer` (default name-server port 80; start `tools/zeneon-name-server.py --port 80`) and launch `RecRoom.exe`, not `Recroom_Release.exe`.
 
-### Standalone Quest build (experimental)
+Notes:
+- MelonLoader 0.6.6 needs the .NET 6 runtime. Install it, or set `DOTNET_ROOT` to a .NET 6 runtime folder before launch.
+- Mod config: `UserData/zeneon-clientmod.json` (the patcher also writes a copy to `MelonLoader/UserData/zeneon-clientmod.json`). `SingleOriginBaseUrl` rewrites every `*.rec.net` request to `<base>/__dn/{service}/...`; `ServerHost` is the fallback wildcard-DNS host.
+- The script backs up changed files (`*.zeneon-original`, `*.steam-original`). Delete those and re-verify in Steam to restore an unpatched install.
 
-The December Quest APK is also IL2CPP and can build the same
-`DorkNet.ClientMod` source against LemonLoader's Android runtime. The
-current Quest path is still device-tested manually: build the mod as a
-net8 LemonLoader DLL, install it into a LemonLoader-patched APK, then
-sideload the resigned APK.
+## How the client connects
 
-From this branch:
+1. The 2021.01.15 client stores its name-server address in `RecRoom_Data/il2cpp_data/Metadata/global-metadata.dat` as the literal `https://ns.rec.net/?v=2`. The patcher replaces it with `http://127.0.0.1:0080/#` (or `http://127.0.0.1:<port>/#`).
+2. The local name server answers with the Zeneon service map: every service (`api`, `auth`, `www`, `rooms`, `match`, `chat`, `clubs`, `commerce`, `storage`, `cdn`, ...) lives under `<SingleOriginBaseUrl>/__dn/{service}`. The server also serves this map directly at `/__dn/ns/`.
+3. The mod rewrites `*.rec.net` strings and `Uri` objects to the single-origin URL (or to `*.<ServerHost>` when no single-origin base is set).
+4. Version check: `/api/versioncheck/v4?v=20210107` maps build ID `20210107` to version key `january_2021_01_15`; other unknown build IDs get Update Required.
 
-```pwsh
-dotnet build .\DorkNet.ClientMod\DorkNet.ClientMod.csproj `
-  -p:TargetFrameworks=net8.0 `
-  -p:MelonLoaderDir="C:\path\to\LemonLoader\melon_data\MelonLoader"
+## Build from source
+
+```bash
+# Server (.NET 9)
+dotnet build DorkNet.Server/DorkNet.Server.csproj -c Release
+
+# Client mod (MelonLoader 0.6.6 reference assemblies; add -p:MelonLoaderDir=<path> for offline builds)
+dotnet build DorkNet.ClientMod/DorkNet.ClientMod.csproj -c Release
+
+# Launcher (WPF, can cross-build on Linux with EnableWindowsTargeting)
+dotnet build launcher/Zeneon.Launcher.csproj -c Release -p:EnableWindowsTargeting=true
 ```
 
-Output lands at
-`DorkNet.ClientMod\bin\Debug\net8.0\DorkNet.ClientMod.dll`. Desktop
-builds still default to net6 and keep the historical flat output path.
+## Releases
 
-Quest notes:
+Push a tag starting with `v1-january-` (for example `v1-january-2026.12.16`), or run **Actions -> Release (january-2021-01-15) -> Run workflow**. The workflow uploads:
 
-- Target package: `com.AgainstGravity.RecRoom`.
-- Use a public HTTPS DorkNet host; keep `"EnableTlsTrustBypass": false`
-  for Quest builds.
-- The Dec Photon hooks are discovered from the unique
-  `PUNNetworkManager` methods returning `AppSettings` and
-  `AuthenticationValues`, with the known Dec obfuscated names as fallback.
-- Standalone APK patching/resigning is not yet wrapped by
-  `install-melon.ps1`; this is the porting path, not a public one-click
-  installer yet.
+- `zeneon-server-january_2021_01_15-win-x64.zip` (self-contained, single-file)
+- `zeneon-server-january_2021_01_15-linux-x64.zip`
+- `zeneon-clientpatch-january_2021_01_15.zip` (manifest, MelonLoader 0.6.6, `Zeneon.ClientMod.dll`, config template, Steam API stub with appid 471710)
+- `zeneon-launcher-win-x64.zip` (`zeneon.exe` + `versions.json`)
 
-### Debug console (opt-in)
+Client-patch `manifest.json` layout: `plugin_dll` -> `Mods/`, `config_template` -> `UserData/zeneon-clientmod.json`, `loader_archive` -> install root, Steam stub -> `RecRoom_Data/Plugins/x86_64/steam_api64.dll` (backup `.steam-original`).
 
-The 2020 client ships a built-in dev console
-(`RecRoom.Debugging.DebugConsole`) with commands like `SetTimeScale`,
-`Fly`, `Teleport`, `GoToRoom`, and `KillAllEnemies` — normally locked to
-developer accounts. Set `"EnableDebugConsole": true` in
-`dorknet-clientmod.json` and relaunch: the mod force-toggles the console
-UI on a hotkey (`"DebugConsoleToggleKey"`, default `BackQuote` = the `~`
-key) and silences `CheatManager` so the movement/time commands don't drop
-you to the dorm. Both default off.
+## Verification and limits
 
-### Desktop Screen Sharing FPS (opt-in)
+`client-smoke` on `windows-latest` downloads the 2021.01.15 archive, installs MelonLoader 0.6.6 and the .NET 6 runtime, runs `tools/patch-zeneon-client.ps1`, starts the Zeneon server and name server on the runner, launches `RecRoom.exe` for about two and a half minutes, captures a screenshot, and uploads all logs and server request lines as the `client-smoke-logs` artifact. Run it from **Actions -> client-smoke -> Run workflow**. To use your own Photon AppId in CI, add a repository Actions secret named `PHOTON_APP_ID` (<https://github.com/yellowworldtotmu/zeneon/settings/secrets/actions>); without it the workflow uses a placeholder ID.
 
-The Maker Pen "Desktop Sharing Screen"
-(`RecRoom.Tools.Productivity.DesktopScreenSharingDisplay`) broadcasts at a
-baked refresh rate (~5 fps). Set `"DesktopScreenShareFps"` in
-`dorknet-clientmod.json` (e.g. `30`) and relaunch to override it — the mod
-rewrites the gadget's `screenShareImageRefreshFrequency` at runtime and,
-when `"DesktopScreenShareRaisePhotonRate"` is true (default), lifts
-`PhotonNetwork.SendRate`/`SerializationRate` to match so the frames
-actually transmit (the image streams over `OnPhotonSerializeView`, capped
-at the serialization rate otherwise). This is **global** — it raises every
-object's network sync rate, so back it off on a busy room.
-`"DesktopScreenShareResolution"`/`"DesktopScreenShareQuality"` (both `0` =
-keep the prefab value) trade per-frame size for bandwidth if a high FPS
-saturates the link. Only the player *sharing* needs the override. Default
-`0` (off).
+- Verified in CI on a Windows runner: the 2021.01.15 build is downloaded and patched (MelonLoader 0.6.6, `Zeneon.ClientMod.dll`, Steam API stub, metadata bootstrap literal). MelonLoader loads `Zeneon.ClientMod.dll` and installs its patches. The Zeneon server starts, `/healthz` returns `ok`, and `/__dn/ns/` returns the service map.
+- Verified by build: `DorkNet.Server`, `Zeneon.ClientMod.dll` and the Zeneon WPF launcher compile for `.NET 9` (`net9.0` / `net9.0-windows`). Server version-check tests pass.
+- Not verified: a full gameplay session (login, dorm, rooms, multiplayer). That needs a real Photon Realtime AppId and a Windows machine with a GPU. The GitHub runner has no GPU, so the game window stays blank and graphics shaders are unsupported; check the `client-smoke-logs` artifact for the exact result of the latest run.
 
-### RRO quest team size (opt-in)
+## Credits and license
 
-RRO quests ship with a baked 4-player `GameConfigurationAsset` team cap.
-Set `"QuestMaxTeamSize"` in `dorknet-clientmod.json` (for example `8`) to
-raise that cap for the allowlisted quest configs in
-`"QuestMaxTeamSizeRooms"`:
-
-```json
-{
-  "QuestMaxTeamSize": 8,
-  "QuestMaxTeamSizeRooms": [
-    "CrimsonCauldron",
-    "Crescendo",
-    "GoldenTrophy",
-    "IsleOfLostSkulls",
-    "TheRiseofJumbotron"
-  ]
-}
-```
-
-The quest host must run the mod: the host builds the game configuration
-that gets networked to joiners. The patch also relaxes the quest spawn
-filter for extra players, so player indexes above the four baked spawn
-slots can reuse existing quest spawn points instead of being left out.
-Default `0` (off).
-
----
-
-## Code map
-
-| Folder | Purpose |
-|---|---|
-| `DorkNet.Server/` | Shared ASP.NET Core controller/service stack, standalone fallback, monolith fallback |
-| `DorkNet.Models/` | DTOs shared between server and client mod |
-| `DorkNet.Contracts/` | Shared service names, route ownership, service-map options, and health/probe contracts |
-| `DorkNet.ServiceDefaults/` | Shared service health, JSON, HTTP client, service identity, and route-guard setup |
-| `DorkNet.Gateway/` | Edge reverse proxy with service-map, route-table, and service-health endpoints |
-| `DorkNet.Services.*` | Gateway-fronted service hosts for identity, rooms, notify, content, social, commerce, platform, moderation, and web |
-| `DorkNet.ClientMod/` | MelonLoader IL2CPP mod — the client patcher |
-| `tools/` | Installers (`install-melon.ps1`, `install-legacy-client.ps1`, `remove-eac.ps1`), Cloudflare tunnel templates |
-| `Dockerfile`, `Dockerfile.service`, `docker-compose.microservices*.yml` | Standalone fallback image, reusable service image, and local/Dokploy microservices entrypoints |
-
-See [docs/architecture.md](docs/architecture.md) for the full mental
-model (project layout, request lifecycle, watch-mirror controller
-pattern, where to start contributing).
-
-### Microservices
-
-The production topology is the gateway-fronted compose stack.
-`docker-compose.microservices.yml` starts the gateway, identity, rooms,
-notify, content, social, commerce, platform, moderation, web, and
-monolith fallback service hosts plus Compose-managed Postgres and Redis
-for local testing. `docker-compose.microservices.dokploy.yml` is the
-Dokploy version; it adds a `cloudflared` sidecar so Cloudflare Tunnel
-can route the apex and wildcard hostnames to the gateway without Dokploy
-domain rows.
-
-The gateway routes owned host/path slices to the dedicated service hosts.
-The `web` service owns the apex, `www`, `admin`, and `feed` static hosts.
-The monolith fallback is still present for unknown route families, so
-public client URLs remain stable while the split continues.
-
-The compose file intentionally does not start object storage. Point it at
-your separate S3-compatible instance:
-
-```pwsh
-$env:DORKNET_S3_ENDPOINT="https://your-s3-endpoint"
-$env:DORKNET_S3_ACCESS_KEY="..."
-$env:DORKNET_S3_SECRET_KEY="..."
-$env:DORKNET_S3_REGION="garage" # or auto for R2
-docker compose -f docker-compose.microservices.yml up --build
-```
-
-For deployment details, including Dokploy env vars, Cloudflare Tunnel
-routing, external Postgres, and S3 setup, see
-[docs/deploy.md](docs/deploy.md).
-
-For the browser admin console, its routes, auth model, and production
-troubleshooting, see [docs/admin.md](docs/admin.md).
-
----
-
-## Database & migrations
-
-One EF migration (`Migrations/<timestamp>_Initial.cs`) captures the
-schema. SQLite dev DBs apply it via `Database.Migrate()`; Postgres uses
-`EnsureCreated()` behind a transaction-scoped advisory lock. The
-entity model is the single source of truth — to add a column, edit the
-entity, boot, done (on SQLite — Postgres prod needs a migration).
-
-Data transforms that can't be schema (seed renames, computed backfills)
-go in [`DorkNet.Server/Data/LegacyUpgrades.cs`](DorkNet.Server/Data/LegacyUpgrades.cs).
-See [`DorkNet.Server/Data/MIGRATIONS.md`](DorkNet.Server/Data/MIGRATIONS.md)
-for the full discipline.
-
-Tables added after the consolidated `Initial` migration (e.g.
-`SignupCodes` / `PendingDevices`) are created by an idempotent
-`CREATE TABLE IF NOT EXISTS` step in
-[`Startup/DatabaseBootstrap.cs`](DorkNet.Server/Startup/DatabaseBootstrap.cs)
-so both providers pick them up on existing DBs without a new migration
-(the Postgres path is `EnsureCreated`-only and never replays migrations).
-
-### Signup codes
-
-When account creation is disabled (admin **Settings → Server**), the only
-way in is an admin-issued single-use **signup code**: generate one in the
-admin panel's **Settings → Signup codes** tab (with a descriptor + optional expiry),
-hand it to the player, and they redeem it on the site's **`/join`** page —
-which creates their account bound to the device their game client
-reported, so the next launch logs straight in.
-
-### Everyone-is-friends toggle
-
-For small servers where searching + friend-requesting each other is
-friction, admin **Settings → Server → "Everyone is friends"** makes every
-account a friend of every other account. It writes **no** relationship
-rows — the friend graph is synthesized at read time
-(`RelationshipQueries.EffectiveFriendIdsAsync`, gated on
-`ServerSettings.GlobalFriendsEnabled`), so flipping it off reverts
-instantly. Blocks are still honored and the system/coach account is
-excluded, as are auto-generated `Player_NNN` placeholder accounts that
-never set a real username (they only appear if there's a genuine friend
-row). Flipping it broadcasts `RelationshipsInvalid` to every connected
-watch, which calls `Relationships.RefreshList` and re-pulls
-`api/relationships/v2/get` — so players see everyone appear (or disappear)
-**without relogging**. It covers the friends list, the friends-online HUD,
-and room-move presence fan-out.
-
----
-
-## Contributing
-
-See [main's CONTRIBUTING guide](../../blob/main/CONTRIBUTING.md) for
-the project-wide rules.
-
-Branch-specific: schema changes on this branch don't flow to
-`march-2020-03-10` automatically. If a fix applies to both, cherry-pick
-it across. Don't rebase across branches.
-
----
-
-## License
-
-[AGPL-3.0](LICENSE). Hosted forks must publish their source.
+Based on DorkNet (<https://github.com/Alexa-RR/Dorknet>) by Alexa, licensed AGPL-3.0. Zeneon is released under the same license; see `LICENSE` and `NOTICE`. The 2021.01.15 archive URL in the smoke workflow is a third-party archive and is not part of Zeneon.
