@@ -116,10 +116,20 @@ Write-OK "Installed Steam stub into $steamDir (appid $appId)"
 # 4. Mod config. MelonLoader 0.6.6 resolves MelonEnvironment.UserDataDirectory
 # to <install root>\UserData, so that is the primary location. A copy is
 # also written under MelonLoader\UserData for older loaders and tooling.
+# GitHub Actions masks secrets in console logs but NOT in uploaded artifact
+# files. In CI, keep the real AppId out of the on-disk config; the client
+# smoke workflow passes it to the game process as Photon__AppId /
+# Photon__VoiceAppId, which the mod applies at runtime (LoadConfig).
+$cfgAppId = $PhotonAppId
+$cfgVoiceAppId = if ($PhotonVoiceAppId) { $PhotonVoiceAppId } else { $PhotonAppId }
+if ($env:CI -eq 'true') {
+    if ($cfgAppId) { $cfgAppId = '' }
+    if ($cfgVoiceAppId) { $cfgVoiceAppId = '' }
+}
 $cfg = [ordered]@{
     ServerHost                 = $ServerHost
-    PhotonAppId                = $PhotonAppId
-    PhotonVoiceAppId           = if ($PhotonVoiceAppId) { $PhotonVoiceAppId } else { $PhotonAppId }
+    PhotonAppId                = $cfgAppId
+    PhotonVoiceAppId           = $cfgVoiceAppId
     PhotonCloudRegion          = $PhotonCloudRegion
     EnableTlsTrustBypass       = $true
     SingleOriginBaseUrl        = $SingleOriginBaseUrl
@@ -134,7 +144,7 @@ foreach ($userData in @((Join-Path $RecRoomDir 'UserData'), (Join-Path $RecRoomD
     Write-OK "Wrote config $cfgPath"
 }
 
-# 5. Optional: point the hardcoded name-server bootstrap URL at localhost.
+# 5. Optional: point the hardcoded name-server bootstrap URL at localhost:80.
 function Find-Bytes([byte[]]$Haystack, [byte[]]$Needle) {
     $limit = $Haystack.Length - $Needle.Length
     for ($i = 0; $i -le $limit; $i++) {
@@ -163,7 +173,7 @@ if ($PatchNameServer) {
         $bytes = [System.IO.File]::ReadAllBytes($meta)
         $at = Find-Bytes $bytes $patched
         if ($at -ge 0) {
-            Write-OK "Name-server bootstrap already points at 127.0.0.1:$NameServerPort"
+            Write-OK 'Name-server bootstrap already points at 127.0.0.1:80'
         } else {
             $at = Find-Bytes $bytes $original
             if ($at -lt 0) {

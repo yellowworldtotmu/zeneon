@@ -648,7 +648,8 @@ public class Mod : MelonMod
             }
             if (!File.Exists(path))
             {
-                Log.Msg($"[config] no file at {string.Join(" or ", candidates)}; using defaults (ServerHost={Cfg.ServerHost})");
+                ApplyPhotonEnvironmentOverrides();
+                Log.Msg($"[config] no file at {string.Join(" or ", candidates)}; using defaults (ServerHost={Cfg.ServerHost}, PhotonAppId={(string.IsNullOrEmpty(Cfg.PhotonAppId) ? "<unset>" : "<set>")})");
                 return;
             }
             var doc = JsonDocument.Parse(File.ReadAllText(path));
@@ -689,6 +690,7 @@ public class Mod : MelonMod
             }
             // "InjectAuthValues" key in the template is now ignored —
             // see attic/AuthValuesInjector.cs.attic.
+            ApplyPhotonEnvironmentOverrides();
             Log.Msg($"[config] loaded from {path}: ServerHost={Cfg.ServerHost}, PhotonAppId={(string.IsNullOrEmpty(Cfg.PhotonAppId) ? "<unset>" : "<set>")}, " +
                     $"EnableTlsTrustBypass={Cfg.EnableTlsTrustBypass}");
             if (!string.IsNullOrEmpty(Cfg.SingleOriginBaseUrl))
@@ -698,6 +700,27 @@ public class Mod : MelonMod
         {
             Log.Warning($"[config] load failed, using defaults: {ex.Message}");
         }
+    }
+
+    /// <summary>Applies Photon AppId values from the process environment.
+    /// CI smoke runs leave the on-disk config free of the secret (so artifact
+    /// uploads cannot leak it) and pass it as Photon__AppId /
+    /// Photon__VoiceAppId to the game process instead.</summary>
+    private static void ApplyPhotonEnvironmentOverrides()
+    {
+        var envId = Environment.GetEnvironmentVariable("ZENEON_PHOTON_APP_ID");
+        if (string.IsNullOrWhiteSpace(envId))
+            envId = Environment.GetEnvironmentVariable("Photon__AppId");
+        if (!string.IsNullOrWhiteSpace(envId))
+            Cfg.PhotonAppId = envId.Trim();
+
+        var envVoice = Environment.GetEnvironmentVariable("ZENEON_PHOTON_VOICE_APP_ID");
+        if (string.IsNullOrWhiteSpace(envVoice))
+            envVoice = Environment.GetEnvironmentVariable("Photon__VoiceAppId");
+        if (!string.IsNullOrWhiteSpace(envVoice))
+            Cfg.PhotonVoiceAppId = envVoice.Trim();
+        else if (!string.IsNullOrWhiteSpace(envId))
+            Cfg.PhotonVoiceAppId = envId.Trim();
     }
 
     private static string ResolveUserDataDirectory()
@@ -1912,7 +1935,10 @@ internal static class PhotonPatches
 
             appIdProp?.SetValue(settings, newId);
             voiceProp?.SetValue(settings, newVoice);
-            Mod.Log.Msg($"[photon-appid] override AppID/VoiceAppID → {newId} / {newVoice}");
+            // Never write the configured AppId into logs: logs are attached to
+            // CI artifacts and shared in bug reports. Only record that the
+            // override ran.
+            Mod.Log.Msg("[photon-appid] override AppID/VoiceAppID → <set> / <set>");
 
             // Force a deterministic Photon region so two watches running
             // this mod end up on the same Photon master and "JoinByName"
@@ -2052,14 +2078,14 @@ internal static class PhotonPatches
                 var realtimeProp = t.GetProperty("AppIdRealtime") ?? t.GetProperty("AppIdFusion");
                 var oldPun = realtimeProp?.GetValue(__result) as string;
                 realtimeProp?.SetValue(__result, newPun);
-                Mod.Log.Msg($"[photon-override] AppIdRealtime: {oldPun} → {newPun}");
+                Mod.Log.Msg($"[photon-override] AppIdRealtime: {(string.IsNullOrEmpty(oldPun) ? "<unset>" : "<set>")} → {(string.IsNullOrEmpty(newPun) ? "<unset>" : "<set>")}");
             }
             if (newVoice is not null)
             {
                 var voiceProp = t.GetProperty("AppIdVoice");
                 var oldVoice = voiceProp?.GetValue(__result) as string;
                 voiceProp?.SetValue(__result, newVoice);
-                Mod.Log.Msg($"[photon-override] AppIdVoice: {oldVoice} → {newVoice}");
+                Mod.Log.Msg($"[photon-override] AppIdVoice: {(string.IsNullOrEmpty(oldVoice) ? "<unset>" : "<set>")} → {(string.IsNullOrEmpty(newVoice) ? "<unset>" : "<set>")}");
             }
             // Also force FixedRegion to the configured region so two clients
             // never end up on different regions of the same room name.
@@ -2138,11 +2164,25 @@ internal static class PhotonPatches
         catch (Exception ex) { Mod.Log.Warning($"[photon-diag] OnCustomAuthenticationFailed log failed: {ex.Message}"); }
     }
 
+    /// <summary>Formats a settings value for the log without exposing an
+    /// AppId or any value equal to a configured Photon AppId.</summary>
+    private static string SettingValueForLog(string name, object? value)
+    {
+        if (value is null) return "<null>";
+        var str = value.ToString() ?? "";
+        if (name.IndexOf("AppId", StringComparison.OrdinalIgnoreCase) >= 0)
+            return str.Length == 0 ? "<unset>" : "<set>";
+        if (value is string s && s.Length > 0 &&
+            (s == Mod.Cfg.PhotonAppId || s == Mod.Cfg.PhotonVoiceAppId))
+            return "<set>";
+        return str;
+    }
+
     /// <summary>Logs every public field + property on <paramref name="obj"/>
     /// — used by the photon-diag patches above to dump AppSettings in one
     /// pass without coupling to specific field names that differ across
     /// PUN versions (Server/Port vs AppSettings.NameServer in newer
-    /// PUN 2.x, etc.).</summary>
+    /// PUN 2.x, etc.). AppId-like values are masked by SettingValueForLog.</summary>
     private static void DumpSettings(object obj, Type t, string indent)
     {
         // DeclaredOnly so we don't walk Il2CppObjectBase's properties
@@ -2168,7 +2208,7 @@ internal static class PhotonPatches
                 object? v;
                 try { v = p.GetValue(obj); } catch { continue; }
                 if (v is Uri) continue;
-                var str = v is null ? "<null>" : v.ToString();
+                var str = SettingValueForLog(p.Name, v);
                 if (v is not null && v.GetType().Name.IndexOf("AppSettings", StringComparison.Ordinal) >= 0 && indent.Length < 6)
                 {
                     Mod.Log.Msg($"{indent}{p.Name} (nested):");
@@ -2183,7 +2223,7 @@ internal static class PhotonPatches
                 object? v;
                 try { v = f.GetValue(obj); } catch { continue; }
                 if (v is Uri) continue;
-                var str = v is null ? "<null>" : v.ToString();
+                var str = SettingValueForLog(f.Name, v);
                 if (v is not null && v.GetType().Name.IndexOf("AppSettings", StringComparison.Ordinal) >= 0 && indent.Length < 6)
                 {
                     Mod.Log.Msg($"{indent}{f.Name} (nested):");
