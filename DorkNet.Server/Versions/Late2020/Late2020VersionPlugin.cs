@@ -23,9 +23,12 @@ public sealed class Late2020VersionPlugin : IVersionPlugin
 
     public IReadOnlyCollection<string> VersionKeys { get; } = new[]
     {
-        // Verified working against this server. The canonical
-        // private-deployment build the codebase has been developed
-        // against since the move to localhost.
+        // Zeneon targets the January 15, 2021 client build
+        // (build ID 20210107, IL2CPP metadata 24.3). The wire format is
+        // the Late2020 generation, so the December key stays registered
+        // for compatibility tooling; Zeneon's deployment allow-list only
+        // accepts the January key.
+        "january_2021_01_15",
         "december_2020_12_18",
     };
 

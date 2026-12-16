@@ -130,7 +130,7 @@ public sealed class VersionDetectionMiddleware(
             message = error switch
             {
                 "client_version_missing" =>
-                    "Client did not send an X-DorkNet-Version header. Update your DorkNet client mod.",
+                    "Client did not send an X-DorkNet-Version header. Update your Zeneon client mod.",
                 "client_version_unknown" =>
                     $"Client claims version '{got}', which no version plugin in this server recognises.",
                 "client_version_not_accepted" =>

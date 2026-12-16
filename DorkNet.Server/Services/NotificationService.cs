@@ -297,7 +297,7 @@ public class NotificationService(
                 },
             // 2020.12 PlayerPresence.Deserialize requires these.
             ["isOnline"]         = redacted is not null,
-            ["appVersion"]       = 20201210,
+            ["appVersion"]       = 20210107,
         };
 
         var envelope = new System.Text.Json.Nodes.JsonObject

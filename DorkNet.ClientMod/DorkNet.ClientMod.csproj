@@ -4,8 +4,8 @@
     <TargetFramework Condition="'$(TargetFramework)' == '' and '$(TargetFrameworks)' == ''">net6.0</TargetFramework>
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
-    <RootNamespace>DorkNet.ClientMod</RootNamespace>
-    <AssemblyName>DorkNet.ClientMod</AssemblyName>
+    <RootNamespace>Zeneon.ClientMod</RootNamespace>
+    <AssemblyName>Zeneon.ClientMod</AssemblyName>
     <AppendTargetFrameworkToOutputPath Condition="'$(TargetFrameworks)' == ''">false</AppendTargetFrameworkToOutputPath>
     <AppendTargetFrameworkToOutputPath Condition="'$(TargetFrameworks)' != ''">true</AppendTargetFrameworkToOutputPath>
     <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>

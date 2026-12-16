@@ -21,8 +21,9 @@ namespace DorkNet.Server.Controllers.Auth;
 /// mod work needed.</para>
 ///
 /// <para>The <c>v</c> query param is the raw build identifier the watch
-/// reads from <c>KMJJGELKNAP.MCFMPCNNEBH</c> — for the December build
-/// that's the literal string <c>"20201210"</c>. We map raw build IDs
+/// reads from <c>KMJJGELKNAP.MCFMPCNNEBH</c> — for the January 15 2021
+/// Zeneon build that's the literal string <c>"20210107"</c> (the
+/// December build reports <c>"20201210"</c>). We map raw build IDs
 /// to our internal <see cref="ClientVersion.Key"/>s via the
 /// <c>DorkNet:BuildIdToVersionKey</c> config map; any build ID we
 /// don't recognise OR that maps to a key not in
@@ -49,6 +50,7 @@ public class VersionCheckController(
     private static readonly IReadOnlyDictionary<string, string> BuiltInBuildIdToVersionKey =
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
+            ["20210107"] = "january_2021_01_15",
             ["20201210"] = "december_2020_12_18",
         };
 

@@ -1,4 +1,4 @@
-// DorkNet client mod (MelonLoader IL2CPP). Applies the minimum set of
+// Zeneon client mod (MelonLoader IL2CPP). Applies the minimum set of
 // Harmony patches needed for the 2020 watch to connect to a DorkNet
 // server:
 //
@@ -7,7 +7,7 @@
 //   3. AuthValues       — inject `userid` + `LoginLock` for /photon/customauth
 //   4. TLS trust bypass — make BouncyCastle never reject server certs
 //
-// Config lives in <MelonLoader>\UserData\dorknet-clientmod.json. The
+// Config lives in <MelonLoader>\UserData\zeneon-clientmod.json. The
 // install-melon.ps1 wrapper writes that file on install; you can also
 // edit it by hand and relaunch the client.
 //
@@ -30,10 +30,10 @@ using System.IO;
 using System.Reflection;
 using System.Text.Json;
 
-[assembly: MelonInfo(typeof(DorkNet.ClientMod.Mod), "DorkNet ClientMod", "1.0.0", "Dork Squad")]
+[assembly: MelonInfo(typeof(Zeneon.ClientMod.Mod), "Zeneon ClientMod", "1.0.0", "Zeneon Revival")]
 [assembly: MelonGame(null, null)]
 
-namespace DorkNet.ClientMod;
+namespace Zeneon.ClientMod;
 
 public class Mod : MelonMod
 {
@@ -73,7 +73,7 @@ public class Mod : MelonMod
         // Log-only trace for the stuck first-dorm "Change Username?"
         // dialog. When true, RegistrationPatches hooks the dorm
         // registration-prompt flow + the confirm-dialog buttons and writes
-        // what fires to MelonLoader/UserData/dorknet-diagnostics.log, so a
+        // what fires to MelonLoader/UserData/zeneon-diagnostics.log, so a
         // brand-new account that reproduces the freeze tells us exactly
         // where it breaks (does the click reach Button_Affirmative? does
         // the prompt even run?). No behaviour change — purely diagnostic.
@@ -119,7 +119,7 @@ public class Mod : MelonMod
         // + whether its static Execute() command path works. This tells us
         // stripped-vs-gated so we know whether to un-gate the game's own dev
         // menu or build a custom watch entry. Output goes to the MelonLoader
-        // console + dorknet-diagnostics.log.
+        // console + zeneon-diagnostics.log.
         public static bool   DiagnoseDevMenu = false;
 
         // Inject a "Dev Console" button into the watch's native dev-menu
@@ -154,7 +154,7 @@ public class Mod : MelonMod
     public override void OnInitializeMelon()
     {
         Instance = this;
-        Log.Msg("=== DorkNet ClientMod loading ===");
+        Log.Msg("=== Zeneon ClientMod loading ===");
         LoadConfig();
         RegisterNetworkPatches();
         DiagnosticPatches.Write("[lifecycle] OnInitializeMelon");
@@ -302,12 +302,26 @@ public class Mod : MelonMod
                        args: new[] { typeof(string) },
                        prefix: nameof(ChatPatches.RpcChatEmote_Prefix));
 
+        // January 2021 (build 20210107) renamed the chat methods:
+        //   LocalSendChatMessage(string, bool)  - local send entry point
+        //   RpcChatMessage(string)              - Photon RPC + receive path
+        // Keep the 2020 names above for reference/trace and hook the 2021
+        // names so chat is visible in the diagnostics log on Zeneon.
+        TryPatchByName("RecRoom.Players.PlayerEmotes",
+                       "LocalSendChatMessage",
+                       args: new[] { typeof(string), typeof(bool) },
+                       prefix: nameof(ChatPatches.LocalSendChatMessage_Prefix));
+        TryPatchByName("RecRoom.Players.PlayerEmotes",
+                       "RpcChatMessage",
+                       args: new[] { typeof(string) },
+                       prefix: nameof(ChatPatches.RpcChatMessage_Prefix));
+
         // Diagnostic trace for the stuck first-dorm "Change Username?"
         // dialog (new accounts can't get past it; "Okay" highlights but
         // never dismisses the modal, on every device). This is LOG-ONLY —
         // no behaviour change. It bisects the failure for a brand-new
         // account that reproduces the freeze, writing to
-        // MelonLoader/UserData/dorknet-diagnostics.log:
+        // MelonLoader/UserData/zeneon-diagnostics.log:
         //
         //   1. RegistrationModel.IsFullyRegistered() return value — if
         //      false, the dorm prompt path runs; if true, no prompt (so a
@@ -612,8 +626,8 @@ public class Mod : MelonMod
         {
             var userData = ResolveUserDataDirectory();
             Directory.CreateDirectory(userData);
-            DiagnosticsLogPath = Path.Combine(userData, "dorknet-diagnostics.log");
-            var path = Path.Combine(userData, "dorknet-clientmod.json");
+            DiagnosticsLogPath = Path.Combine(userData, "zeneon-diagnostics.log");
+            var path = Path.Combine(userData, "zeneon-clientmod.json");
             if (!File.Exists(path))
             {
                 Log.Msg($"[config] no file at {path}; using defaults (ServerHost={Cfg.ServerHost})");
@@ -2475,6 +2489,17 @@ internal static class ChatPatches
     public static void RpcChatEmote_Prefix(string message)
     {
         Mod.Log.Msg($"[chat-trace] RpcChatEmote (RPC RECEIVED) msg=\"{message}\"");
+    }
+
+    // January 2021 (20210107) chat methods - see registration in Mod.cs.
+    public static void LocalSendChatMessage_Prefix(string message, bool playAudioForLocalPlayer)
+    {
+        Mod.Log.Msg($"[chat-trace] LocalSendChatMessage msg=\"{message}\" audio={playAudioForLocalPlayer}");
+    }
+
+    public static void RpcChatMessage_Prefix(string message)
+    {
+        Mod.Log.Msg($"[chat-trace] RpcChatMessage (RPC RECEIVED) msg=\"{message}\"");
     }
 }
 

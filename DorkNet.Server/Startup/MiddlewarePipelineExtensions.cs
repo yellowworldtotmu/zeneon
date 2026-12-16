@@ -27,6 +27,25 @@ public static class MiddlewarePipelineExtensions
     {
         var domainCfg = app.Services.GetRequiredService<DomainConfig>();
 
+        // Single-origin mode (tunnel / Codespaces): every service is exposed
+        // under one host at /__dn/{service}/.... Rewrite those requests into
+        // the internal subdomain + path shape BEFORE routing selects an
+        // endpoint, so all controllers, static hosts and the SignalR hub work
+        // unchanged.
+        app.Use(async (ctx, next) =>
+        {
+            if (domainCfg.SingleOriginEnabled &&
+                TryMapSingleOriginPath(ctx.Request.Path, out var service, out var rest))
+            {
+                ctx.Request.Host = new HostString(service == "www" ? domainCfg.Apex : domainCfg.Sub(service));
+                ctx.Request.Path = string.IsNullOrEmpty(rest) ? "/" : rest;
+            }
+
+            await next();
+        });
+
+        app.UseRouting();
+
         if (app.Environment.IsDevelopment())
         {
             app.UseSwagger();
@@ -70,7 +89,7 @@ public static class MiddlewarePipelineExtensions
             if (ctx.Request.Host.Host.Equals(domainCfg.Sub("api"), StringComparison.OrdinalIgnoreCase) &&
                 (ctx.Request.Path == "/admin" || ctx.Request.Path.StartsWithSegments("/admin")))
             {
-                ctx.Response.Redirect(domainCfg.Url("admin", "/"), permanent: false);
+                ctx.Response.Redirect(domainCfg.ServiceUrl("admin", "/"), permanent: false);
                 return;
             }
             await next();
@@ -108,5 +127,21 @@ public static class MiddlewarePipelineExtensions
             // longest keepalive interval in the stack.
             opts.TransportSendTimeout = TimeSpan.FromSeconds(30);
         }).RequireHost(domainCfg.Sub("notify"));
+    }
+
+    private static bool TryMapSingleOriginPath(PathString path, out string service, out PathString rest)
+    {
+        service = "";
+        rest = PathString.Empty;
+        if (!path.StartsWithSegments("/__dn", out var tail)) return false;
+
+        var value = tail.Value ?? "";
+        if (value.Length <= 1) return false;
+        var slash = value.IndexOf('/', 1);
+        service = slash < 0 ? value[1..] : value[1..slash];
+        if (string.IsNullOrWhiteSpace(service)) return false;
+
+        rest = slash < 0 ? "/" : value[slash..];
+        return true;
     }
 }

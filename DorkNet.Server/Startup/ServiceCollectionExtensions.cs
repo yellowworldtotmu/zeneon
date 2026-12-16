@@ -108,9 +108,23 @@ public static class ServiceCollectionExtensions
             ?? Environment.GetEnvironmentVariable("DORKNET_DOMAIN")
             ?? "localhost";
         var scheme = builder.Configuration["Domain:Scheme"] ?? "https";
-        builder.Services.AddSingleton(new DomainConfig(apex, scheme));
+        var port = builder.Configuration["Domain:Port"];
+        var singleOriginBaseUrl =
+            builder.Configuration["Domain:SingleOriginBaseUrl"]
+            ?? Environment.GetEnvironmentVariable("DORKNET_SINGLE_ORIGIN_BASE_URL");
+        var domain = new DomainConfig(apex, scheme, port, singleOriginBaseUrl);
+        builder.Services.AddSingleton(domain);
+
+        var extraHosts = (builder.Configuration.GetSection("Domain:AllowedHosts").Get<string[]>()
+                          ?? Array.Empty<string>())
+            .Where(h => !string.IsNullOrWhiteSpace(h))
+            .Select(h => h.Trim());
+        if (domain.SingleOriginEnabled && Uri.TryCreate(domain.SingleOriginBaseUrl, UriKind.Absolute, out var soUri))
+            extraHosts = extraHosts.Append(soUri.Authority).Append(soUri.Host);
+
         var allowedHosts = new[] { apex, "localhost", "127.0.0.1" }
             .Concat(DorkNetRouteOwnership.PublicSubdomains.Select(subdomain => $"{subdomain}.{apex}"))
+            .Concat(extraHosts)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToArray();
         builder.Services.Configure<Microsoft.AspNetCore.HostFiltering.HostFilteringOptions>(opt =>
@@ -119,7 +133,7 @@ public static class ServiceCollectionExtensions
             opt.AllowEmptyHosts = true;
             opt.IncludeFailureMessage = true;
         });
-        Console.WriteLine($"[domain] apex={apex}, allowedHosts=[{string.Join(", ", allowedHosts)}]");
+        Console.WriteLine($"[domain] apex={apex}, scheme={domain.Scheme}, port={domain.Port}, singleOrigin={domain.SingleOriginBaseUrl}, allowedHosts=[{string.Join(", ", allowedHosts)}]");
     }
 
     // ── Services ──────────────────────────────────────────────────────────────
@@ -186,10 +200,10 @@ public static class ServiceCollectionExtensions
             builder.Services.AddSingleton<IVersionPlugin>(p);
 
         var supported = (builder.Configuration.GetSection("DorkNet:SupportedVersions").Get<string[]>()
-                         ?? new[] { "december_2020_12_18" })
+                         ?? new[] { "january_2021_01_15" })
                         .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var defaultKey = builder.Configuration["DorkNet:DefaultClientVersion"]
-                         ?? "december_2020_12_18";
+                         ?? "january_2021_01_15";
         builder.Services.AddSingleton(sp => new VersionRegistry(
             sp.GetServices<IVersionPlugin>(),
             supported,

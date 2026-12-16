@@ -445,5 +445,5 @@ public class PresenceDto
     public bool IsOnline { get; set; } = true;
 
     [JsonPropertyName("appVersion")]
-    public int AppVersion { get; set; } = 20201210;
+    public int AppVersion { get; set; } = 20210107;
 }

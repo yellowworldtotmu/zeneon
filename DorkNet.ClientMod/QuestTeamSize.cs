@@ -36,7 +36,7 @@ using System.Collections.Generic;
 using System.Reflection;
 using HarmonyLib;
 
-namespace DorkNet.ClientMod;
+namespace Zeneon.ClientMod;
 
 internal static class QuestTeamSize
 {
