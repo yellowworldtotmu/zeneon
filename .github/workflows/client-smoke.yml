@@ -70,12 +70,14 @@ jobs:
         shell: pwsh
         run: |
           $rr = Join-Path $env:RUNNER_TEMP 'rr'
+          $photonAppId = '${{ secrets.PHOTON_APP_ID }}'
+          if ([string]::IsNullOrWhiteSpace($photonAppId)) { $photonAppId = '00000000-0000-0000-0000-000000000000' }
           & .\tools\patch-zeneon-client.ps1 `
             -RecRoomDir $rr `
             -MelonLoaderZip "$env:RUNNER_TEMP\MelonLoader.zip" `
             -ModDll 'DorkNet.ClientMod\bin\Release\Zeneon.ClientMod.dll' `
             -ServerHost 'localhost' `
-            -PhotonAppId '00000000-0000-0000-0000-000000000000' `
+            -PhotonAppId $photonAppId `
             -SingleOriginBaseUrl 'http://127.0.0.1:8080' `
             -NameServerPort 8081 `
             -PatchNameServer
@@ -92,16 +94,18 @@ jobs:
           $env:ASPNETCORE_ENVIRONMENT = 'Development'
           $env:ASPNETCORE_URLS = 'http://127.0.0.1:8080'
           $env:Jwt__Secret = ('z' * 80)
-          $env:Photon__AppId = '00000000-0000-0000-0000-000000000000'
-          $env:Photon__VoiceAppId = '00000000-0000-0000-0000-000000000000'
+          $photonAppId = '${{ secrets.PHOTON_APP_ID }}'
+          if ([string]::IsNullOrWhiteSpace($photonAppId)) { $photonAppId = '00000000-0000-0000-0000-000000000000' }
+          $env:Photon__AppId = $photonAppId
+          $env:Photon__VoiceAppId = $photonAppId
           $env:Photon__CloudRegion = 'eu'
           $env:Domain__Apex = 'localhost'
           $env:Domain__Scheme = 'http'
           $env:Domain__SingleOriginBaseUrl = 'http://127.0.0.1:8080'
           $env:Database__Provider = 'sqlite'
           $env:Database__SqlitePath = (Join-Path $env:RUNNER_TEMP 'zeneon.db')
-          $server = Start-Process -FilePath 'dotnet' -ArgumentList 'DorkNet.Server\bin\Release\net9.0\DorkNet.Server.dll' `
-            -WorkingDirectory $PWD `
+          $server = Start-Process -FilePath 'dotnet' -ArgumentList 'DorkNet.Server.dll' `
+            -WorkingDirectory (Join-Path $PWD 'DorkNet.Server\bin\Release\net9.0') `
             -RedirectStandardOutput "$env:RUNNER_TEMP\server.log" `
             -RedirectStandardError "$env:RUNNER_TEMP\server.err.log" `
             -PassThru
@@ -157,7 +161,7 @@ jobs:
           $p = Start-Process -FilePath $exe -ArgumentList $gameArgs -WorkingDirectory $rr -PassThru
           Set-Content -Path "$env:RUNNER_TEMP\game.pid" -Value $p.Id
           Write-Host "launched RecRoom.exe pid=$($p.Id)"
-          Start-Sleep -Seconds 45
+          Start-Sleep -Seconds 60
           Add-Type -AssemblyName System.Windows.Forms
           Add-Type -AssemblyName System.Drawing
           try {
@@ -170,7 +174,7 @@ jobs:
           } catch {
             Write-Host "screenshot failed: $($_.Exception.Message)"
           }
-          Start-Sleep -Seconds 60
+          Start-Sleep -Seconds 90
           Get-Process | Where-Object { $_.ProcessName -match 'RecRoom|UnityCrash|Melon' } | Select-Object ProcessName,Id,MainWindowTitle | Format-Table -AutoSize
 
       - name: Collect logs
@@ -197,6 +201,9 @@ jobs:
             "$rr\Player.log",
             "$rr\MelonLoader\Latest.log",
             "$rr\MelonLoader\Logs\latest.log",
+            "$rr\UserData\zeneon-clientmod.json",
+            "$rr\UserData\zeneon-diagnostics.log",
+            "$rr\MelonLoader\UserData\zeneon-clientmod.json",
             "$rr\MelonLoader\UserData\zeneon-diagnostics.log",
             "$env:RUNNER_TEMP\server.log",
             "$env:RUNNER_TEMP\server.err.log",
@@ -243,6 +250,9 @@ jobs:
             "$env:USERPROFILE\AppData\LocalLow\Against Gravity\Rec Room\Player.log",
             "$rr\MelonLoader\Latest.log",
             "$rr\MelonLoader\Logs\latest.log",
+            "$rr\UserData\zeneon-clientmod.json",
+            "$rr\UserData\zeneon-diagnostics.log",
+            "$rr\MelonLoader\UserData\zeneon-clientmod.json",
             "$rr\MelonLoader\UserData\zeneon-diagnostics.log"
           )) {
             if (Test-Path -LiteralPath $log) {
