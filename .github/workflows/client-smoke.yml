@@ -1,0 +1,233 @@
+name: client-smoke
+
+# Boots the real Rec Room 2021.01.15 Windows client (patched with the Zeneon
+# mod) against a local Zeneon server on a hosted Windows runner. The client
+# cannot be driven end-to-end without a GPU/Photon AppId, so this job records
+# how far it gets: MelonLoader startup, mod patch log, versioncheck and API
+# requests received by the server, and a desktop screenshot.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      DOTNET_NOLOGO: '1'
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install .NET 6 runtime for MelonLoader
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri 'https://dot.net/v1/dotnet-install.ps1' -OutFile "$env:RUNNER_TEMP\dotnet-install.ps1"
+          & "$env:RUNNER_TEMP\dotnet-install.ps1" -Channel 6.0 -Runtime dotnet -InstallDir "$env:RUNNER_TEMP\dotnet6"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build server and client mod
+        shell: pwsh
+        run: |
+          dotnet build DorkNet.Server/DorkNet.Server.csproj -c Release --nologo -v m
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet build DorkNet.ClientMod/DorkNet.ClientMod.csproj -c Release --nologo -v m
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Download 2021.01.15 build and MelonLoader
+        shell: pwsh
+        run: |
+          $rr = Join-Path $env:RUNNER_TEMP 'rr'
+          New-Item -ItemType Directory -Force -Path $rr | Out-Null
+          $zip = Join-Path $env:RUNNER_TEMP 'rr2021.zip'
+          curl.exe -L --fail --retry 3 --retry-delay 5 -sS -o $zip 'https://archive.recagain.site/download/2021-01-15T04-04-56Z'
+          if ($LASTEXITCODE -ne 0) { throw 'build download failed' }
+          Write-Host "build zip bytes: $((Get-Item $zip).Length)"
+          $sevenZip = Join-Path $env:ProgramFiles '7-Zip\7z.exe'
+          if (Test-Path -LiteralPath $sevenZip) {
+            & $sevenZip x $zip "-o$rr" -y | Select-Object -Last 5
+          } else {
+            Expand-Archive -LiteralPath $zip -DestinationPath $rr -Force
+          }
+          $ml = Join-Path $env:RUNNER_TEMP 'MelonLoader.zip'
+          curl.exe -L --fail -sS -o $ml 'https://github.com/LavaGang/MelonLoader/releases/download/v0.6.6/MelonLoader.x64.zip'
+          if ($LASTEXITCODE -ne 0) { throw 'MelonLoader download failed' }
+          Write-Host "melon zip bytes: $((Get-Item $ml).Length)"
+          Get-ChildItem -LiteralPath $rr | Select-Object Name,Length | Format-Table -AutoSize
+
+      - name: Patch client
+        shell: pwsh
+        run: |
+          $rr = Join-Path $env:RUNNER_TEMP 'rr'
+          & .\tools\patch-zeneon-client.ps1 `
+            -RecRoomDir $rr `
+            -MelonLoaderZip "$env:RUNNER_TEMP\MelonLoader.zip" `
+            -ModDll 'DorkNet.ClientMod\bin\Release\Zeneon.ClientMod.dll' `
+            -ServerHost 'localhost' `
+            -PhotonAppId '00000000-0000-0000-0000-000000000000' `
+            -SingleOriginBaseUrl 'http://127.0.0.1:8080' `
+            -PatchNameServer
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $hosts = "$env:SystemRoot\System32\drivers\etc\hosts"
+          $names = @('api','cdn','img','notify','auth','ns','accounts','rooms','match','chat','storage','strings','strings-cdn','commerce','econ','clubs','rooms','lists','discovery','leaderboard','playlists')
+          $lines = $names | ForEach-Object { "127.0.0.1 $_.localhost" }
+          Add-Content -Path $hosts -Value "`r`n# Zeneon CI`r`n$($lines -join "`r`n")"
+
+      - name: Start Zeneon server and name server
+        shell: pwsh
+        run: |
+          $env:ASPNETCORE_ENVIRONMENT = 'Development'
+          $env:ASPNETCORE_URLS = 'http://127.0.0.1:8080'
+          $env:Jwt__Secret = ('z' * 80)
+          $env:Photon__AppId = '00000000-0000-0000-0000-000000000000'
+          $env:Photon__VoiceAppId = '00000000-0000-0000-0000-000000000000'
+          $env:Photon__CloudRegion = 'eu'
+          $env:Domain__Apex = 'localhost'
+          $env:Domain__Scheme = 'http'
+          $env:Domain__SingleOriginBaseUrl = 'http://127.0.0.1:8080'
+          $env:Database__Provider = 'sqlite'
+          $env:Database__SqlitePath = (Join-Path $env:RUNNER_TEMP 'zeneon.db')
+          $server = Start-Process -FilePath 'dotnet' -ArgumentList 'DorkNet.Server\bin\Release\net9.0\DorkNet.Server.dll' `
+            -WorkingDirectory $PWD `
+            -RedirectStandardOutput "$env:RUNNER_TEMP\server.log" `
+            -RedirectStandardError "$env:RUNNER_TEMP\server.err.log" `
+            -PassThru
+          Set-Content -Path "$env:RUNNER_TEMP\server.pid" -Value $server.Id
+          $ok = $false
+          for ($i = 0; $i -lt 45; $i++) {
+            Start-Sleep -Seconds 1
+            try {
+              $h = Invoke-RestMethod -Uri 'http://127.0.0.1:8080/healthz' -TimeoutSec 3
+              if ($h.status -eq 'ok') { $ok = $true; break }
+            } catch { }
+          }
+          if (-not $ok) {
+            Write-Host 'server did not become healthy'
+            Get-Content -Path "$env:RUNNER_TEMP\server.log" -ErrorAction SilentlyContinue | Select-Object -Last 60
+            Get-Content -Path "$env:RUNNER_TEMP\server.err.log" -ErrorAction SilentlyContinue | Select-Object -Last 60
+            exit 1
+          }
+          $map = (Invoke-WebRequest -Uri 'http://127.0.0.1:8080/__dn/ns/' -TimeoutSec 5).Content
+          Write-Host "ns map: $($map.Substring(0, [Math]::Min(240, $map.Length)))"
+          $py = (Get-Command python).Source
+          $ns = Start-Process -FilePath $py -ArgumentList '-u', 'tools\zeneon-name-server.py', '--server', 'http://127.0.0.1:8080', '--port', '80' `
+            -WorkingDirectory $PWD `
+            -RedirectStandardOutput "$env:RUNNER_TEMP\ns.log" `
+            -RedirectStandardError "$env:RUNNER_TEMP\ns.err.log" `
+            -PassThru
+          Set-Content -Path "$env:RUNNER_TEMP\ns.pid" -Value $ns.Id
+          Start-Sleep -Seconds 2
+          $local = (Invoke-WebRequest -Uri 'http://127.0.0.1/' -TimeoutSec 5).Content
+          Write-Host "local name server: $($local.Substring(0, [Math]::Min(240, $local.Length)))"
+
+      - name: Launch patched client
+        shell: pwsh
+        run: |
+          $rr = Join-Path $env:RUNNER_TEMP 'rr'
+          $exe = Join-Path $rr 'RecRoom.exe'
+          $log = Join-Path $env:RUNNER_TEMP 'player.log'
+          $gameArgs = @('+forcemode:screen', '-screen-fullscreen', '0', '-screen-width', '1280', '-screen-height', '720', '-logFile', $log)
+          $p = Start-Process -FilePath $exe -ArgumentList $gameArgs -WorkingDirectory $rr -PassThru
+          Set-Content -Path "$env:RUNNER_TEMP\game.pid" -Value $p.Id
+          Write-Host "launched RecRoom.exe pid=$($p.Id)"
+          Start-Sleep -Seconds 45
+          Add-Type -AssemblyName System.Windows.Forms
+          Add-Type -AssemblyName System.Drawing
+          try {
+            $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+            $bmp.Save((Join-Path $env:RUNNER_TEMP 'screenshot.png'))
+            Write-Host 'screenshot saved'
+          } catch {
+            Write-Host "screenshot failed: $($_.Exception.Message)"
+          }
+          Start-Sleep -Seconds 60
+          Get-Process | Where-Object { $_.ProcessName -match 'RecRoom|UnityCrash|Melon' } | Select-Object ProcessName,Id,MainWindowTitle | Format-Table -AutoSize
+
+      - name: Collect logs
+        if: always()
+        shell: pwsh
+        run: |
+          $art = Join-Path $env:RUNNER_TEMP 'zeneon-artifacts'
+          New-Item -ItemType Directory -Force -Path $art | Out-Null
+          $rr = Join-Path $env:RUNNER_TEMP 'rr'
+          foreach ($pidFile in @('game.pid', 'server.pid', 'ns.pid')) {
+            $pf = Join-Path $env:RUNNER_TEMP $pidFile
+            if (Test-Path -LiteralPath $pf) {
+              $procId = Get-Content -LiteralPath $pf
+              try {
+                if ($pidFile -eq 'game.pid') { taskkill /PID $procId /T /F | Out-Null }
+                else { Stop-Process -Id $procId -Force -ErrorAction SilentlyContinue }
+              } catch { }
+            }
+          }
+          Start-Sleep -Seconds 2
+          $candidates = @(
+            "$env:RUNNER_TEMP\player.log",
+            "$env:USERPROFILE\AppData\LocalLow\Against Gravity\Rec Room\Player.log",
+            "$rr\Player.log",
+            "$rr\MelonLoader\Latest.log",
+            "$rr\MelonLoader\Logs\latest.log",
+            "$rr\MelonLoader\UserData\zeneon-diagnostics.log",
+            "$env:RUNNER_TEMP\server.log",
+            "$env:RUNNER_TEMP\server.err.log",
+            "$env:RUNNER_TEMP\ns.log",
+            "$env:RUNNER_TEMP\ns.err.log",
+            "$env:RUNNER_TEMP\screenshot.png"
+          )
+          foreach ($c in $candidates) {
+            if (Test-Path -LiteralPath $c) {
+              $name = ($c -replace '[\\/:]', '_')
+              Copy-Item -LiteralPath $c -Destination (Join-Path $art $name) -Force
+              Write-Host "collected $c ($((Get-Item -LiteralPath $c).Length) bytes)"
+            } else {
+              Write-Host "missing $c"
+            }
+          }
+          if (Test-Path -LiteralPath "$rr\MelonLoader") {
+            Get-ChildItem -LiteralPath "$rr\MelonLoader" -Recurse -File |
+              Where-Object { $_.Length -lt 20MB } |
+              ForEach-Object {
+                $rel = $_.FullName.Substring($rr.Length).TrimStart('\') -replace '[\\/:]', '_'
+                Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $art "melonloader_$rel") -Force -ErrorAction SilentlyContinue
+              }
+          }
+          Write-Host '=== server request summary ==='
+          if (Test-Path -LiteralPath "$env:RUNNER_TEMP\server.log") {
+            Select-String -Path "$env:RUNNER_TEMP\server.log" -Pattern '\[req\] |\[versioncheck\]|Now listening|\[domain\]' |
+              Select-Object -Last 100 | ForEach-Object { $_.Line }
+          }
+          Write-Host '=== game-related processes ==='
+          Get-Process | Where-Object { $_.ProcessName -match 'RecRoom|UnityCrash|Melon' } | Select-Object ProcessName,Id,MainWindowTitle | Format-Table -AutoSize
+          foreach ($log in @(
+            "$env:RUNNER_TEMP\player.log",
+            "$env:USERPROFILE\AppData\LocalLow\Against Gravity\Rec Room\Player.log",
+            "$rr\MelonLoader\Latest.log",
+            "$rr\MelonLoader\Logs\latest.log",
+            "$rr\MelonLoader\UserData\zeneon-diagnostics.log"
+          )) {
+            if (Test-Path -LiteralPath $log) {
+              Write-Host "=== tail $log ==="
+              Get-Content -LiteralPath $log -Tail 120
+            }
+          }
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: client-smoke-logs
+          path: ${{ runner.temp }}/zeneon-artifacts
+          if-no-files-found: warning

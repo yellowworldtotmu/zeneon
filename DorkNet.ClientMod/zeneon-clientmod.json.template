@@ -1,0 +1,16 @@
+{
+  "ServerHost": "{HOST}",
+  "PhotonAppId": "{PHOTON_APPID}",
+  "PhotonVoiceAppId": "{PHOTON_VOICE_APPID}",
+  "PhotonCloudRegion": "{PHOTON_REGION}",
+  "EnableTlsTrustBypass": {ENABLE_TLS_TRUST_BYPASS},
+  "SingleOriginBaseUrl": "{SINGLE_ORIGIN_BASE_URL}",
+  "QuestMaxTeamSize": 0,
+  "QuestMaxTeamSizeRooms": [
+    "CrimsonCauldron",
+    "Crescendo",
+    "GoldenTrophy",
+    "IsleOfLostSkulls",
+    "TheRiseofJumbotron"
+  ]
+}
