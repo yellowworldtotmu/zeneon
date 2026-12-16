@@ -89,7 +89,7 @@ jobs:
             plugin_dll         = 'Zeneon.ClientMod.dll'
             plugin_dest        = 'Mods'
             config_template    = 'zeneon-clientmod.json.template'
-            config_dest        = 'MelonLoader/UserData/zeneon-clientmod.json'
+            config_dest        = 'UserData/zeneon-clientmod.json'
             old_plugin_paths   = @('BepInEx/plugins/DorkNet.ClientPatch.dll', 'MelonLoader/Mods/DorkNet.ClientMod.dll')
             steam_stub         = [ordered]@{
               api_dll           = 'steam_api64.dll'
